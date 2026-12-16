@@ -6,6 +6,7 @@
 # ==============================================================================
 
 readonly IPTABLES="/usr/sbin/iptables"
+readonly NAT_CHAIN="LOCAL-DNAT"
 readonly STATE_FILE="/run/local-dnat.conf"
 
 declare source_address
@@ -13,30 +14,25 @@ declare target_address
 declare -a ports=()
 declare port
 
-function remove_rule() {
-  local port=${1}
+if [[ -f "${STATE_FILE}" ]]; then
+  # shellcheck disable=SC1090
+  source "${STATE_FILE}"
+  rm -f "${STATE_FILE}"
 
-  if "${IPTABLES}" -t nat -C PREROUTING -p tcp -d "${source_address}" \
-    --dport "${port}" -j DNAT --to "${target_address}" 2>/dev/null; then
-    "${IPTABLES}" -t nat -D PREROUTING -p tcp -d "${source_address}" \
-      --dport "${port}" -j DNAT --to "${target_address}"
-  fi
-
-  if "${IPTABLES}" -C FORWARD -p tcp -d "${target_address}" \
-    --dport "${port}" -j ACCEPT 2>/dev/null; then
-    "${IPTABLES}" -D FORWARD -p tcp -d "${target_address}" \
-      --dport "${port}" -j ACCEPT
-  fi
-}
-
-if [[ ! -f "${STATE_FILE}" ]]; then
-  exit 0
+  for port in "${ports[@]}"; do
+    while "${IPTABLES}" -C FORWARD -p tcp -d "${target_address}" \
+      --dport "${port}" -j ACCEPT 2>/dev/null; do
+      "${IPTABLES}" -D FORWARD -p tcp -d "${target_address}" \
+        --dport "${port}" -j ACCEPT
+    done
+  done
 fi
 
-# shellcheck disable=SC1090
-source "${STATE_FILE}"
-rm -f "${STATE_FILE}"
-
-for port in "${ports[@]}"; do
-  remove_rule "${port}"
+while "${IPTABLES}" -t nat -C PREROUTING -j "${NAT_CHAIN}" 2>/dev/null; do
+  "${IPTABLES}" -t nat -D PREROUTING -j "${NAT_CHAIN}"
 done
+
+if "${IPTABLES}" -t nat -L "${NAT_CHAIN}" >/dev/null 2>&1; then
+  "${IPTABLES}" -t nat -F "${NAT_CHAIN}" || true
+  "${IPTABLES}" -t nat -X "${NAT_CHAIN}" || true
+fi

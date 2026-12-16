@@ -6,6 +6,7 @@
 # ==============================================================================
 
 readonly IPTABLES="/usr/sbin/iptables"
+readonly NAT_CHAIN="LOCAL-DNAT"
 readonly STATE_FILE="/run/local-dnat.conf"
 
 declare source_address
@@ -57,22 +58,6 @@ function detect_source_address() {
   return 1
 }
 
-function add_rule() {
-  local port=${1}
-
-  if ! "${IPTABLES}" -t nat -C PREROUTING -p tcp -d "${source_address}" \
-    --dport "${port}" -j DNAT --to "${target_address}" 2>/dev/null; then
-    "${IPTABLES}" -t nat -A PREROUTING -p tcp -d "${source_address}" \
-      --dport "${port}" -j DNAT --to "${target_address}"
-  fi
-
-  if ! "${IPTABLES}" -C FORWARD -p tcp -d "${target_address}" \
-    --dport "${port}" -j ACCEPT 2>/dev/null; then
-    "${IPTABLES}" -A FORWARD -p tcp -d "${target_address}" \
-      --dport "${port}" -j ACCEPT
-  fi
-}
-
 function validate_ipv4_address() {
   local option=${1}
   local address=${2}
@@ -80,6 +65,26 @@ function validate_ipv4_address() {
   if bashio::var.is_empty "${address}" || [[ "${address}" == *:* ]] || \
     ! ipcalc -c "${address}" &>/dev/null; then
     bashio::exit.nok "Unable to determine a valid IPv4 address for ${option}: '${address}'"
+  fi
+}
+
+function configure_port() {
+  local port=${1}
+
+  # DNAT traffic addressed to the host's LAN address/port to Tailscale Serve.
+  "${IPTABLES}" -t nat -A "${NAT_CHAIN}" -p tcp -d "${source_address}" \
+    --dport "${port}" -j DNAT --to-destination "${target_address}"
+
+  # Stop NAT traversal for the DNATed packet here, otherwise the app's generic
+  # tailnet -> LAN forwarding would rewrite the destination back to the LAN
+  # address and the Serve listener would never see the connection.
+  "${IPTABLES}" -t nat -A "${NAT_CHAIN}" -p tcp -d "${target_address}" \
+    --dport "${port}" -j ACCEPT
+
+  if ! "${IPTABLES}" -C FORWARD -p tcp -d "${target_address}" \
+    --dport "${port}" -j ACCEPT 2>/dev/null; then
+    "${IPTABLES}" -A FORWARD -p tcp -d "${target_address}" \
+      --dport "${port}" -j ACCEPT
   fi
 }
 
@@ -107,9 +112,23 @@ if bashio::config.has_value 'proxy_and_funnel_port3'; then
   ports+=("$(bashio::config 'proxy_and_funnel_port3')")
 fi
 
+bashio::log.info \
+  "Forwarding local traffic for ${source_address} ports ${ports[*]} to ${target_address}"
+
+# Rebuild the dedicated chain on every start to stay idempotent.
+"${IPTABLES}" -t nat -N "${NAT_CHAIN}" 2>/dev/null || true
+"${IPTABLES}" -t nat -F "${NAT_CHAIN}"
+
 for port in "${ports[@]}"; do
-  add_rule "${port}"
+  configure_port "${port}"
 done
+
+# Keep exactly one jump at the top of PREROUTING so these rules are evaluated
+# before any generic tailnet -> LAN forwarding rules.
+while "${IPTABLES}" -t nat -C PREROUTING -j "${NAT_CHAIN}" 2>/dev/null; do
+  "${IPTABLES}" -t nat -D PREROUTING -j "${NAT_CHAIN}"
+done
+"${IPTABLES}" -t nat -I PREROUTING 1 -j "${NAT_CHAIN}"
 
 {
   printf 'source_address=%q\n' "${source_address}"

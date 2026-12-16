@@ -12,6 +12,11 @@ declare tailscaled_gid
 
 bashio::log.info 'Starting Tailscale...'
 
+# Tailscale >= 1.104 binds Serve/Funnel listeners to tailscale0, which breaks
+# LAN traffic DNATed to the Tailscale IP by local_forwarding. Restore the
+# previous behavior so Serve/Funnel also answer traffic arriving via LAN.
+export TS_SERVE_ALLOW_ALL_INTERFACES=true
+
 options+=(--state=/data/tailscaled.state)
 options+=(--statedir=/data/state)
 
