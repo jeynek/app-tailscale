@@ -1,9 +1,9 @@
 ---
 name: Tailscale
-version: dev
+version: 1.0.0
 slug: tailscale
 description: Zero config VPN for building secure networks
-url: https://github.com/hassio-addons/app-tailscale
+url: https://github.com/jeynek/app-tailscale
 ingress: true
 ingress_port: 0
 ingress_stream: true
@@ -12,6 +12,7 @@ panel_icon: mdi:vpn
 arch:
   - aarch64
   - amd64
+  - armv7
 init: false
 timeout: 120
 hassio_api: true
@@ -53,6 +54,8 @@ options:
   login_server: "https://controlplane.tailscale.com"
   share_homeassistant: disabled
   share_on_port: 443
+  proxy_and_funnel_custom_path_2: "/"
+  proxy_and_funnel_custom_path_3: "/"
   services: []
   snat_subnet_routes: true
   stateful_filtering: false
@@ -84,6 +87,12 @@ schema:
   login_server: url
   share_homeassistant: list(disabled|serve|funnel)
   share_on_port: match(^(?:443|8443|10000)$)
+  proxy_and_funnel_port2: match(^(?:443|8443|10000)$)?
+  proxy_and_funnel_port3: match(^(?:443|8443|10000)$)?
+  proxy_and_funnel_dest_port2: int?
+  proxy_and_funnel_dest_port3: int?
+  proxy_and_funnel_custom_path_2: str?
+  proxy_and_funnel_custom_path_3: str?
   services:
     - name: "match(^svc:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$)"
       target: "match(^(?:https?|https\\+insecure|tcp)://(?:(?:[a-zA-Z\\d](?:[a-zA-Z\\d-]{0,61}[a-zA-Z\\d])?\\.)*(?![\\d]+\\.?:)[a-zA-Z\\d](?:[a-zA-Z\\d-]{0,61}[a-zA-Z\\d])?\\.?|(?:(?:25[0-5]|(?:2[0-4]|1\\d|[1-9]?)\\d)\\.){3}(?:25[0-5]|(?:2[0-4]|1\\d|[1-9]?)\\d)|\\[[a-fA-F\\d.:]+:[a-fA-F\\d.:]+\\]):(?:[1-9]\\d{0,3}|[1-5]\\d{4}|6[0-4]\\d{3}|65[0-4]\\d{2}|655[0-2]\\d|6553[0-5])$)"
