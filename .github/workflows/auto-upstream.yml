@@ -1,0 +1,63 @@
+---
+name: Auto-follow upstream
+
+on:
+  schedule:
+    - cron: "43 3 * * *"
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: "Apply upstream merge (false = dry-run)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: auto-upstream-${{ github.repository }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  dry-run:
+    name: Dry-run upstream merge
+    if: github.event_name == 'workflow_dispatch' && inputs.apply == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Plan upstream merge without applying
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRY_RUN: "true"
+          UPSTREAM_REPO: hassio-addons/app-tailscale
+          BRANCH: main
+        run: bash .github/scripts/auto-upstream.sh
+
+  auto-upstream:
+    name: Merge upstream and verify customizations
+    if: (github.event_name == 'workflow_dispatch' && inputs.apply == true) || (github.event_name == 'schedule' && vars.AUTO_RELEASE_ENABLED == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      issues: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Merge upstream into main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          DRY_RUN: "false"
+          UPSTREAM_REPO: hassio-addons/app-tailscale
+          BRANCH: main
+        run: bash .github/scripts/auto-upstream.sh
