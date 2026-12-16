@@ -1,0 +1,64 @@
+---
+name: Update Tailscale
+
+# yamllint disable-line rule:truthy
+on:
+  schedule:
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Update Tailscale version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          latest="$(gh api repos/tailscale/tailscale/releases/latest --jq '.tag_name')"
+          current="$(sed -n 's/^ARG TAILSCALE_VERSION="\(.*\)"/\1/p' tailscale/Dockerfile)"
+          if [ -z "${latest}" ] || [ "${latest}" = "${current}" ]; then
+            echo "Tailscale is already up to date (${current})"
+            exit 0
+          fi
+          for arch in arm arm64 amd64; do
+            curl -fsIL "https://pkgs.tailscale.com/stable/tailscale_${latest#v}_${arch}.tgz" >/dev/null
+          done
+          sed -i "s/^ARG TAILSCALE_VERSION=.*/ARG TAILSCALE_VERSION=\"${latest}\"/" tailscale/Dockerfile
+          LATEST="${latest}" python3 - <<'PY'
+          import os
+          import re
+          from pathlib import Path
+
+          path = Path("tailscale/config.yaml")
+          content = path.read_text()
+          match = re.search(r"^version:\s*(\S+)\s*$", content, re.MULTILINE)
+          if not match:
+              raise SystemExit("Unable to find version in tailscale/config.yaml")
+          version = match.group(1)
+          parts = version.split(".")
+          if len(parts) == 3 and all(part.isdigit() for part in parts):
+              parts[2] = str(int(parts[2]) + 1)
+              new_version = ".".join(parts)
+          else:
+              raise SystemExit(f"Unsupported add-on version format: {version}")
+          content = content[:match.start(1)] + new_version + content[match.end(1):]
+          path.write_text(content)
+          print(f"Bumped add-on version {version} -> {new_version} for Tailscale {os.environ['LATEST']}")
+          PY
+          if git diff --quiet; then
+            echo "No changes to commit"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add tailscale/Dockerfile tailscale/config.yaml
+          git commit -m "Update Tailscale to ${latest}"
+          git push
