@@ -337,10 +337,11 @@ app's Tailscale address using iptables DNAT rules (IPv4 only):
 
 - `local_forwarding.enabled` — enable the forwarding rules (disabled by
   default).
-- `local_forwarding.source_address` — local IPv4 address that receives the
-  traffic.
-- `local_forwarding.target_address` — Tailscale IPv4 address; when empty, the
-  current Tailscale IPv4 address is detected automatically.
+
+Both addresses are detected automatically: the local IPv4 address is taken
+from the host's default route (excluding Tailscale and container interfaces),
+and the Tailscale IPv4 address is obtained from Tailscale. No manual address
+configuration is required.
 
 The forwarded ports are `share_on_port` plus configured
 `proxy_and_funnel_port2` and `proxy_and_funnel_port3`.

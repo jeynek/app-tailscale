@@ -13,6 +13,50 @@ declare target_address
 declare -a ports=()
 declare port
 
+function is_excluded_interface() {
+  local interface=${1}
+
+  case "${interface}" in
+    lo|tailscale*|docker*|br-*|veth*|hassio*)
+      return 0
+      ;;
+    *)
+      return 1
+      ;;
+  esac
+}
+
+function detect_source_address() {
+  local route
+  local interface
+  local address
+
+  route="$(ip -4 route get 1.1.1.1 2>/dev/null || true)"
+  interface="$(awk '{for (i=1; i<=NF; i++) if ($i=="dev") {print $(i+1); exit}}' <<<"${route}")"
+  address="$(awk '{for (i=1; i<=NF; i++) if ($i=="src") {print $(i+1); exit}}' <<<"${route}")"
+  if bashio::var.has_value "${address}" && bashio::var.has_value "${interface}" && \
+    ! is_excluded_interface "${interface}"; then
+    echo "${address}"
+    return 0
+  fi
+
+  # Fallback: use the interface of the main IPv4 default route.
+  while IFS= read -r route; do
+    interface="$(awk '{for (i=1; i<=NF; i++) if ($i=="dev") {print $(i+1); exit}}' <<<"${route}")"
+    if ! bashio::var.has_value "${interface}" || is_excluded_interface "${interface}"; then
+      continue
+    fi
+    address="$(ip -4 -o addr show dev "${interface}" scope global 2>/dev/null \
+      | awk '{split($4, a, "/"); print a[1]; exit}')"
+    if bashio::var.has_value "${address}"; then
+      echo "${address}"
+      return 0
+    fi
+  done < <(ip -4 route show default 2>/dev/null)
+
+  return 1
+}
+
 function add_rule() {
   local port=${1}
 
@@ -29,6 +73,16 @@ function add_rule() {
   fi
 }
 
+function validate_ipv4_address() {
+  local option=${1}
+  local address=${2}
+
+  if bashio::var.is_empty "${address}" || [[ "${address}" == *:* ]] || \
+    ! ipcalc -c "${address}" &>/dev/null; then
+    bashio::exit.nok "Unable to determine a valid IPv4 address for ${option}: '${address}'"
+  fi
+}
+
 if ! bashio::config.true 'local_forwarding.enabled'; then
   exit 0
 fi
@@ -39,25 +93,11 @@ if bashio::config.equals 'share_homeassistant' 'disabled'; then
   exit 0
 fi
 
-source_address=$(bashio::config 'local_forwarding.source_address')
-target_address=$(bashio::config 'local_forwarding.target_address')
+source_address="$(detect_source_address || true)"
+validate_ipv4_address "local_forwarding source address" "${source_address}"
 
-if ! bashio::var.has_value "${source_address}"; then
-  bashio::exit.nok "local_forwarding.source_address is required when local_forwarding is enabled"
-fi
-if [[ "${source_address}" == *:* ]] || ! ipcalc -c "${source_address}" &>/dev/null; then
-  bashio::exit.nok "Invalid IPv4 address in local_forwarding.source_address: '${source_address}'"
-fi
-
-if ! bashio::var.has_value "${target_address}"; then
-  target_address=$(/opt/tailscale ip -4 2>/dev/null || true)
-  if ! bashio::var.has_value "${target_address}"; then
-    bashio::exit.nok "Unable to detect Tailscale IPv4 address; set local_forwarding.target_address explicitly"
-  fi
-fi
-if [[ "${target_address}" == *:* ]] || ! ipcalc -c "${target_address}" &>/dev/null; then
-  bashio::exit.nok "Invalid IPv4 address in local_forwarding.target_address: '${target_address}'"
-fi
+target_address="$(/opt/tailscale ip -4 2>/dev/null || true)"
+validate_ipv4_address "Tailscale target address" "${target_address}"
 
 ports+=("$(bashio::config 'share_on_port')")
 if bashio::config.has_value 'proxy_and_funnel_port2'; then
