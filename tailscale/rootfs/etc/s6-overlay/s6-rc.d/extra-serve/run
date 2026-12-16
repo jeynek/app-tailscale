@@ -1,0 +1,83 @@
+#!/command/with-contenv bashio
+# shellcheck shell=bash
+# ==============================================================================
+# Home Assistant Community App: Tailscale
+# Configures optional extra Tailscale Serve/Funnel ports
+# ==============================================================================
+
+declare tailscale_command
+declare option_suffix
+declare port_option
+declare destination_option
+declare path_option
+declare port
+declare destination
+declare path
+
+function configure_extra_endpoint() {
+  option_suffix=${1}
+  port_option="proxy_and_funnel_port${option_suffix}"
+  destination_option="proxy_and_funnel_dest_port${option_suffix}"
+  path_option="proxy_and_funnel_custom_path_${option_suffix}"
+
+  if ! bashio::config.has_value "${port_option}"; then
+    return 0
+  fi
+
+  if ! bashio::config.has_value "${destination_option}"; then
+    bashio::log.warning \
+      "Option '${port_option}' is set, but '${destination_option}' is missing; skipping extra Serve/Funnel endpoint."
+    return 0
+  fi
+
+  port=$(bashio::config "${port_option}")
+  destination=$(bashio::config "${destination_option}")
+  if bashio::config.has_value "${path_option}"; then
+    path=$(bashio::config "${path_option}")
+  else
+    path="/"
+  fi
+
+  bashio::log.info \
+    "Setting up Tailscale ${tailscale_command} on HTTPS port ${port} at path '${path}' to http://127.0.0.1:${destination}"
+
+  if ! /opt/tailscale "${tailscale_command}" --bg --https="${port}" \
+    --set-path="${path}" "http://127.0.0.1:${destination}"; then
+    bashio::exit.nok \
+      "Failed to set up extra Tailscale ${tailscale_command} endpoint on HTTPS port ${port}"
+  fi
+}
+
+# Extra endpoints are only meaningful when Home Assistant sharing is enabled.
+if bashio::config.equals 'share_homeassistant' 'disabled'; then
+  if bashio::config.has_value 'proxy_and_funnel_port2' || \
+    bashio::config.has_value 'proxy_and_funnel_port3'; then
+    bashio::log.warning \
+      "Extra Serve/Funnel endpoints are configured, but share_homeassistant is disabled; skipping."
+  fi
+  exit 0
+fi
+
+if ! /opt/tailscale status --self=true --peers=false --json \
+  | jq -rce '.Self.CapMap | has("https")' > /dev/null; then
+  bashio::log.fatal "Tailscale's HTTPS support is disabled."
+  bashio::log.fatal \
+    "Please check your configuration based on the app's documentation under \"Option: share_homeassistant\"."
+  bashio::exit.nok
+fi
+
+if bashio::config.equals 'share_homeassistant' 'funnel'; then
+  tailscale_command="funnel"
+  if ! /opt/tailscale status --self=true --peers=false --json \
+    | jq -rce '.Self.CapMap | has("funnel")' > /dev/null; then
+    bashio::log.fatal "Tailscale's Funnel support is disabled."
+    bashio::log.fatal \
+      "Please check your configuration based on the app's documentation under \"Option: share_homeassistant\"."
+    bashio::exit.nok
+  fi
+else
+  tailscale_command="serve"
+fi
+
+configure_extra_endpoint 2
+configure_extra_endpoint 3

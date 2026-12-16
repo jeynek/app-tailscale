@@ -81,6 +81,34 @@ configuration:
       internet.
       Only ports 443, 8443, and 10000 are allowed by Tailscale.
       Port 443 is used by default.
+  proxy_and_funnel_port2:
+    name: Second Tailscale Serve/Funnel port
+    description: >-
+      Optional HTTPS port for a second Tailscale Serve or Funnel endpoint.
+      Only ports 443, 8443, and 10000 are allowed by Tailscale.
+      Requires share_homeassistant to be enabled.
+  proxy_and_funnel_port3:
+    name: Third Tailscale Serve/Funnel port
+    description: >-
+      Optional HTTPS port for a third Tailscale Serve or Funnel endpoint.
+      Only ports 443, 8443, and 10000 are allowed by Tailscale.
+      Requires share_homeassistant to be enabled.
+  proxy_and_funnel_dest_port2:
+    name: Second Serve/Funnel destination port
+    description: >-
+      Local port on 127.0.0.1 that the second Serve/Funnel endpoint points to.
+  proxy_and_funnel_dest_port3:
+    name: Third Serve/Funnel destination port
+    description: >-
+      Local port on 127.0.0.1 that the third Serve/Funnel endpoint points to.
+  proxy_and_funnel_custom_path_2:
+    name: Second Serve/Funnel path
+    description: >-
+      Path exposed by the second Serve/Funnel endpoint. Defaults to /.
+  proxy_and_funnel_custom_path_3:
+    name: Third Serve/Funnel path
+    description: >-
+      Path exposed by the third Serve/Funnel endpoint. Defaults to /.
   services:
     name: Service hosts
     description: >-

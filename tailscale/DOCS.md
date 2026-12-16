@@ -330,6 +330,21 @@ Only ports 443, 8443, and 10000 are allowed by Tailscale.
 
 Port 443 is used by default.
 
+### Extra Serve/Funnel endpoints
+
+This fork adds optional second and third Serve/Funnel endpoints on the same
+Tailscale node. They follow `share_homeassistant` (Serve or Funnel) and are
+configured with:
+
+- `proxy_and_funnel_port2` / `proxy_and_funnel_port3` — HTTPS port to expose
+  (443, 8443, or 10000).
+- `proxy_and_funnel_dest_port2` / `proxy_and_funnel_dest_port3` — local port on
+  `127.0.0.1` to forward to.
+- `proxy_and_funnel_custom_path_2` / `proxy_and_funnel_custom_path_3` — path to
+  expose (defaults to `/`).
+
+These options are ignored when `share_homeassistant` is `disabled`.
+
 ### Option: `services`
 
 This option allows you to advertise services running on this device or on other

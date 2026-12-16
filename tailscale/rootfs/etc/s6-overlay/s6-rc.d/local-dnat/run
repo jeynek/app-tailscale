@@ -1,0 +1,46 @@
+#!/command/with-contenv bashio
+# shellcheck shell=bash
+# ==============================================================================
+# Home Assistant Community App: Tailscale
+# Forwards local traffic for Tailscale Serve/Funnel ports to the Tailscale IP
+# ==============================================================================
+
+readonly IPTABLES="/usr/sbin/iptables"
+readonly LOCAL_ADDRESS="192.168.0.191"
+readonly TAILSCALE_ADDRESS="100.92.45.109"
+
+declare -a ports=()
+declare port
+
+function add_rule() {
+  local port=${1}
+
+  if ! "${IPTABLES}" -t nat -C PREROUTING -p tcp -d "${LOCAL_ADDRESS}" \
+    --dport "${port}" -j DNAT --to "${TAILSCALE_ADDRESS}" 2>/dev/null; then
+    "${IPTABLES}" -t nat -A PREROUTING -p tcp -d "${LOCAL_ADDRESS}" \
+      --dport "${port}" -j DNAT --to "${TAILSCALE_ADDRESS}"
+  fi
+
+  if ! "${IPTABLES}" -C FORWARD -p tcp -d "${TAILSCALE_ADDRESS}" \
+    --dport "${port}" -j ACCEPT 2>/dev/null; then
+    "${IPTABLES}" -A FORWARD -p tcp -d "${TAILSCALE_ADDRESS}" \
+      --dport "${port}" -j ACCEPT
+  fi
+}
+
+# These rules are only used together with Home Assistant sharing.
+if bashio::config.equals 'share_homeassistant' 'disabled'; then
+  exit 0
+fi
+
+ports+=("$(bashio::config 'share_on_port')")
+if bashio::config.has_value 'proxy_and_funnel_port2'; then
+  ports+=("$(bashio::config 'proxy_and_funnel_port2')")
+fi
+if bashio::config.has_value 'proxy_and_funnel_port3'; then
+  ports+=("$(bashio::config 'proxy_and_funnel_port3')")
+fi
+
+for port in "${ports[@]}"; do
+  add_rule "${port}"
+done
