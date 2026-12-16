@@ -6,31 +6,57 @@
 # ==============================================================================
 
 readonly IPTABLES="/usr/sbin/iptables"
-readonly LOCAL_ADDRESS="192.168.0.191"
-readonly TAILSCALE_ADDRESS="100.92.45.109"
+readonly STATE_FILE="/run/local-dnat.conf"
 
+declare source_address
+declare target_address
 declare -a ports=()
 declare port
 
 function add_rule() {
   local port=${1}
 
-  if ! "${IPTABLES}" -t nat -C PREROUTING -p tcp -d "${LOCAL_ADDRESS}" \
-    --dport "${port}" -j DNAT --to "${TAILSCALE_ADDRESS}" 2>/dev/null; then
-    "${IPTABLES}" -t nat -A PREROUTING -p tcp -d "${LOCAL_ADDRESS}" \
-      --dport "${port}" -j DNAT --to "${TAILSCALE_ADDRESS}"
+  if ! "${IPTABLES}" -t nat -C PREROUTING -p tcp -d "${source_address}" \
+    --dport "${port}" -j DNAT --to "${target_address}" 2>/dev/null; then
+    "${IPTABLES}" -t nat -A PREROUTING -p tcp -d "${source_address}" \
+      --dport "${port}" -j DNAT --to "${target_address}"
   fi
 
-  if ! "${IPTABLES}" -C FORWARD -p tcp -d "${TAILSCALE_ADDRESS}" \
+  if ! "${IPTABLES}" -C FORWARD -p tcp -d "${target_address}" \
     --dport "${port}" -j ACCEPT 2>/dev/null; then
-    "${IPTABLES}" -A FORWARD -p tcp -d "${TAILSCALE_ADDRESS}" \
+    "${IPTABLES}" -A FORWARD -p tcp -d "${target_address}" \
       --dport "${port}" -j ACCEPT
   fi
 }
 
-# These rules are only used together with Home Assistant sharing.
-if bashio::config.equals 'share_homeassistant' 'disabled'; then
+if ! bashio::config.true 'local_forwarding.enabled'; then
   exit 0
+fi
+
+if bashio::config.equals 'share_homeassistant' 'disabled'; then
+  bashio::log.warning \
+    "local_forwarding is enabled, but share_homeassistant is disabled; skipping forwarding rules."
+  exit 0
+fi
+
+source_address=$(bashio::config 'local_forwarding.source_address')
+target_address=$(bashio::config 'local_forwarding.target_address')
+
+if ! bashio::var.has_value "${source_address}"; then
+  bashio::exit.nok "local_forwarding.source_address is required when local_forwarding is enabled"
+fi
+if [[ "${source_address}" == *:* ]] || ! ipcalc -c "${source_address}" &>/dev/null; then
+  bashio::exit.nok "Invalid IPv4 address in local_forwarding.source_address: '${source_address}'"
+fi
+
+if ! bashio::var.has_value "${target_address}"; then
+  target_address=$(/opt/tailscale ip -4 2>/dev/null || true)
+  if ! bashio::var.has_value "${target_address}"; then
+    bashio::exit.nok "Unable to detect Tailscale IPv4 address; set local_forwarding.target_address explicitly"
+  fi
+fi
+if [[ "${target_address}" == *:* ]] || ! ipcalc -c "${target_address}" &>/dev/null; then
+  bashio::exit.nok "Invalid IPv4 address in local_forwarding.target_address: '${target_address}'"
 fi
 
 ports+=("$(bashio::config 'share_on_port')")
@@ -44,3 +70,9 @@ fi
 for port in "${ports[@]}"; do
   add_rule "${port}"
 done
+
+{
+  printf 'source_address=%q\n' "${source_address}"
+  printf 'target_address=%q\n' "${target_address}"
+  printf 'ports=(%s)\n' "$(printf '%q ' "${ports[@]}")"
+} > "${STATE_FILE}"

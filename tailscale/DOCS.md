@@ -330,6 +330,21 @@ Only ports 443, 8443, and 10000 are allowed by Tailscale.
 
 Port 443 is used by default.
 
+### Option group: `local_forwarding`
+
+This fork can forward local network traffic for Serve/Funnel ports to this
+app's Tailscale address using iptables DNAT rules (IPv4 only):
+
+- `local_forwarding.enabled` — enable the forwarding rules (disabled by
+  default).
+- `local_forwarding.source_address` — local IPv4 address that receives the
+  traffic.
+- `local_forwarding.target_address` — Tailscale IPv4 address; when empty, the
+  current Tailscale IPv4 address is detected automatically.
+
+The forwarded ports are `share_on_port` plus configured
+`proxy_and_funnel_port2` and `proxy_and_funnel_port3`.
+
 ### Extra Serve/Funnel endpoints
 
 This fork adds optional second and third Serve/Funnel endpoints on the same

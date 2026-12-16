@@ -60,6 +60,27 @@ configuration:
       tailnet policy/Admin Console requires client log upload, otherwise Tailscale
       and the app can refuse to start.
       This option is disabled by default.
+  local_forwarding:
+    name: Local forwarding
+    description: >-
+      Optional DNAT forwarding from this app's local network address to its
+      Tailscale address for Serve/Funnel ports. This requires the app to run
+      with host networking and without userspace networking.
+    fields:
+      enabled:
+        name: Enable local forwarding
+        description: >-
+          Enables local forwarding rules.
+      source_address:
+        name: Local address
+        description: >-
+          Local IPv4 address on which traffic is received and forwarded to the
+          Tailscale address.
+      target_address:
+        name: Tailscale address
+        description: >-
+          Tailscale IPv4 address that traffic is forwarded to. When empty, the
+          current Tailscale IPv4 address is used.
   login_server:
     name: Login server
     description: >-
